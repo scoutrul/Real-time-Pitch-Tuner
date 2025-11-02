@@ -1,0 +1,266 @@
+<div class="flex items-center justify-center min-h-screen text-white p-4">
+  <div class="w-full max-w-sm mx-auto bg-gray-800 rounded-2xl shadow-2xl p-6 sm:p-8 text-center space-y-6"
+       [style]="cardStyle()">
+    
+    <header>
+      <h1 class="text-2xl sm:text-3xl font-bold text-cyan-400">Pitch & Chord Detector</h1>
+      <p class="text-gray-400 mt-1">Using A4 = 440 Hz</p>
+    </header>
+
+    @if (errorMessage()) {
+      <div class="bg-red-900/50 border border-red-700 text-red-300 px-4 py-3 rounded-lg" role="alert">
+        <strong class="font-bold">Error:</strong>
+        <span class="block sm:inline">{{ errorMessage() }}</span>
+      </div>
+    }
+
+    <!-- Tuner Display Container -->
+    <div class="h-48 flex flex-col justify-center">
+      @if (detectedChord(); as chord) {
+        <!-- Chord Display with Piano Roll -->
+        <div class="flex flex-col items-center justify-center space-y-4">
+          <p class="text-3xl font-light text-white">{{ chord.name }}</p>
+
+          <!-- Piano Roll Display -->
+          <div class="relative w-full max-w-[280px] h-24 select-none mt-2">
+            <!-- White keys -->
+            @for (key of whiteKeys; track key.midiNote) {
+              <div class="absolute top-0 w-[calc(100%/7)] h-full border border-gray-600 rounded-b"
+                   [style.left]="key.position + '%'"
+                   [class.bg-cyan-400]="isNoteInChord(key.midiNote % 12)"
+                   [class.border-cyan-300]="isNoteInChord(key.midiNote % 12)"
+                   [class.bg-gray-200]="!isNoteInChord(key.midiNote % 12)">
+              </div>
+            }
+            <!-- Black keys -->
+            @for (key of blackKeys; track key.midiNote) {
+              <div class="absolute top-0 w-[calc(100%/14)] h-[60%] border-2 border-gray-800 rounded-b bg-gray-900 z-10"
+                   [style.left]="key.position + '%'"
+                   [class.!bg-cyan-600]="isNoteInChord(key.midiNote % 12)"
+                   [class.border-cyan-400]="isNoteInChord(key.midiNote % 12)">
+              </div>
+            }
+          </div>
+        </div>
+      } @else {
+        <!-- Single Note Tuner Display -->
+        <div class="relative flex flex-col items-center justify-center space-y-4">
+          <div class="flex items-baseline justify-center">
+            <span class="text-7xl sm:text-9xl font-light tracking-tighter note-text"
+                  [class.text-green-400]="isInTune()"
+                  [class.text-white]="!isInTune()">{{ noteName() }}</span>
+            <span class="text-3xl sm:text-4xl font-light text-gray-400 note-text"
+                  [class.text-green-500]="isInTune()">{{ octave() }}</span>
+            <span class="absolute -top-4 text-sm font-medium note-text"
+                  [class.text-green-400]="isInTune()"
+                  [class.text-white]="!isInTune()"
+                  [class.in-tune-indicator-pulse]="isInTune()">{{ sharpOrFlat() }}</span>
+          </div>
+    
+          <!-- Visualizer -->
+          <div class="w-full h-4 bg-gray-700 rounded-full overflow-hidden relative">
+            <div class="absolute top-0 left-1/2 w-0.5 h-full bg-gray-500 -ml-px z-10"></div>
+            <div class="absolute top-0 left-1/2 w-px h-full"
+                 [class.bg-green-400]="isInTune()"
+                 [class.bg-transparent]="!isInTune()"></div>
+            <div class="detune-indicator absolute top-0 left-1/2 w-2 h-4 rounded-full -ml-1"
+                 [style.transform]="'translateX(' + detunePercent() + 'px)'"
+                 [class.bg-green-400]="isInTune()"
+                 [class.bg-cyan-400]="!isInTune()">
+            </div>
+          </div>
+          <div class="flex justify-between w-full px-2 text-xs text-gray-500">
+            <span>-50</span>
+            <span>Cents</span>
+            <span>+50</span>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Visualizer -->
+    @if (isListening() && !showCalibrationUI() && !showSettingsUI() && !showMetronomeUI()) {
+      <!-- Visualization Mode Toggle -->
+      <div class="flex justify-center space-x-2 mb-2">
+        <button (click)="setVisualizationMode('waveform')"
+                class="px-3 py-1 text-sm rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                [class.bg-cyan-600]="visualizationMode() === 'waveform'"
+                [class.text-white]="visualizationMode() === 'waveform'"
+                [class.bg-gray-700]="visualizationMode() !== 'waveform'"
+                [class.hover:bg-gray-600]="visualizationMode() !== 'waveform'"
+                [class.text-gray-300]="visualizationMode() !== 'waveform'">
+          Waveform
+        </button>
+        <button (click)="setVisualizationMode('spectrum')"
+                class="px-3 py-1 text-sm rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                [class.bg-cyan-600]="visualizationMode() === 'spectrum'"
+                [class.text-white]="visualizationMode() === 'spectrum'"
+                [class.bg-gray-700]="visualizationMode() !== 'spectrum'"
+                [class.hover:bg-gray-600]="visualizationMode() !== 'spectrum'"
+                [class.text-gray-300]="visualizationMode() !== 'spectrum'">
+          Spectrum
+        </button>
+      </div>
+      <div class="w-full h-24 bg-gray-700/50 rounded-lg">
+        <canvas #visualizationCanvas class="w-full h-full"></canvas>
+      </div>
+    }
+
+    <!-- Calibration UI -->
+    @if (showCalibrationUI()) {
+      <div class="w-full h-40 bg-gray-700/50 rounded-lg p-4 flex flex-col justify-center items-center text-center space-y-4">
+        @switch (calibrationState()) {
+          @case ('idle') {
+            <p class="text-gray-300">Remain silent to capture the ambient noise profile for better accuracy.</p>
+            <button (click)="startCalibration()" class="bg-cyan-500 hover:bg-cyan-600 px-4 py-2 rounded-lg font-semibold">Start Calibration</button>
+          }
+          @case ('capturing') {
+            <p class="text-cyan-400 animate-pulse">Calibrating... please remain silent.</p>
+          }
+          @case ('complete') {
+            <p class="text-green-400">Calibration Complete!</p>
+            <div class="flex space-x-2">
+              <button (click)="resetCalibration()" class="bg-gray-600 hover:bg-gray-500 px-4 py-2 rounded-lg text-sm">Reset</button>
+              <button (click)="toggleCalibrationUI()" class="bg-cyan-500 hover:bg-cyan-600 px-4 py-2 rounded-lg text-sm">Close</button>
+            </div>
+          }
+        }
+      </div>
+    }
+
+    <!-- Settings UI -->
+    @if (showSettingsUI()) {
+      <div class="w-full h-40 bg-gray-700/50 rounded-lg p-4 flex flex-col justify-center text-center space-y-4">
+        <h3 class="font-semibold text-lg text-gray-200">Settings</h3>
+        <div class="space-y-2 text-left px-2">
+            <label for="sensitivity" class="text-sm font-medium text-gray-400">Detection Sensitivity</label>
+            <input id="sensitivity" type="range" min="0.2" max="5" step="0.1"
+                   class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+                   [value]="sensitivitySliderValue()"
+                   (input)="onSensitivityChange($event)">
+            <div class="flex justify-between text-xs text-gray-500">
+                <span>Less</span>
+                <span>More</span>
+            </div>
+        </div>
+        <button (click)="toggleSettingsUI()" class="bg-cyan-500 hover:bg-cyan-600 px-4 py-2 rounded-lg text-sm w-24 mx-auto">Close</button>
+      </div>
+    }
+
+    <!-- Metronome UI -->
+    @if (showMetronomeUI()) {
+      <div class="w-full h-40 bg-gray-700/50 rounded-lg p-4 flex flex-col justify-center text-center space-y-2">
+        <div class="flex justify-between items-center px-2">
+          <h3 class="font-semibold text-lg text-gray-200">Metronome</h3>
+          <button (click)="toggleMetronome()"
+                  class="relative inline-flex items-center h-6 rounded-full w-11 transition-colors"
+                  [class.bg-cyan-500]="isMetronomeOn()"
+                  [class.bg-gray-600]="!isMetronomeOn()">
+            <span class="inline-block w-4 h-4 transform bg-white rounded-full transition-transform"
+                  [class.translate-x-6]="isMetronomeOn()"
+                  [class.translate-x-1]="!isMetronomeOn()"></span>
+          </button>
+        </div>
+        <div class="space-y-1 text-left px-2">
+            <label for="bpm" class="text-sm font-medium text-gray-400">Tempo: {{ metronomeBpm() }} BPM</label>
+            <input id="bpm" type="range" min="40" max="240" step="1"
+                   class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+                   [value]="metronomeBpm()"
+                   (input)="onBpmChange($event)">
+        </div>
+         <div class="flex justify-center space-x-2">
+            <button (click)="setMetronomeSound('click')"
+                    class="px-3 py-1 text-xs rounded-md"
+                    [class.bg-cyan-600]="metronomeSound() === 'click'"
+                    [class.bg-gray-600]="metronomeSound() !== 'click'">Click</button>
+            <button (click)="setMetronomeSound('beep')"
+                    class="px-3 py-1 text-xs rounded-md"
+                    [class.bg-cyan-600]="metronomeSound() === 'beep'"
+                    [class.bg-gray-600]="metronomeSound() !== 'beep'">Beep</button>
+        </div>
+        <button (click)="toggleMetronomeUI()" class="bg-cyan-500 hover:bg-cyan-600 px-4 py-2 rounded-lg text-sm w-24 mx-auto !mt-3">Close</button>
+      </div>
+    }
+
+    <div class="text-lg text-gray-300 h-7">
+      {{ (frequency() > 0 && isListening() && !detectedChord()) ? (frequency() | number:'1.1-1') + ' Hz' : '...' }}
+    </div>
+
+    <!-- MIDI Output Display -->
+    <div class="h-7 text-sm text-cyan-300 font-mono tracking-tight">
+      @if (isListening()) {
+        <span>{{ midiOutputStatus() }}</span>
+      } @else {
+        <span>...</span>
+      }
+    </div>
+
+    <!-- Controls -->
+    <div class="pt-4 flex flex-col items-center space-y-2">
+      <!-- Main Mic Toggle -->
+      <div class="flex flex-col items-center">
+        <button (click)="toggleMicrophone()"
+                class="w-24 h-24 rounded-full flex items-center justify-center text-gray-900 transition-all duration-300 ease-in-out transform focus:outline-none focus:ring-4 focus:ring-cyan-500/50"
+                [class.bg-red-500]="isListening()"
+                [class.hover:bg-red-600]="isListening()"
+                [class.bg-cyan-400]="!isListening()"
+                [class.hover:bg-cyan-500]="!isListening()">
+          @if (isListening()) {
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd" />
+            </svg>
+          } @else {
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            </svg>
+          }
+        </button>
+        <p class="mt-4 text-gray-500 text-sm">
+          {{ isListening() ? 'Stop Listening' : 'Tap to Start' }}
+        </p>
+      </div>
+
+       <!-- Secondary Controls -->
+      @if (isListening()) {
+        <div class="pt-2 flex flex-wrap justify-center gap-2">
+            <button (click)="toggleCalibrationUI()"
+                class="px-3 py-2 text-sm rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500/50 flex items-center space-x-2"
+                [class.bg-cyan-800]="showCalibrationUI()"
+                [class.text-cyan-300]="showCalibrationUI()"
+                [class.bg-gray-700]="!showCalibrationUI()"
+                [class.hover:bg-gray-600]="!showCalibrationUI()"
+                [class.text-gray-400]="!showCalibrationUI()">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0L8 5.45a1 1 0 01-1.41.03l-1.63-1.63a1 1 0 00-1.41 1.41l1.62 1.62a1 1 0 01-.03 1.42L3.17 8.51c-1.56.38-1.56 2.6 0 2.98l2.28.55a1 1 0 01.03 1.41l-1.62 1.63a1 1 0 001.41 1.41l1.63-1.62a1 1 0 011.41-.03l.55 2.28c.38 1.56 2.6 1.56 2.98 0l.55-2.28a1 1 0 011.41.03l1.63 1.62a1 1 0 001.41-1.41l-1.62-1.63a1 1 0 01.03-1.41l2.28-.55c1.56-.38 1.56-2.6 0-2.98l-2.28-.55a1 1 0 01-.03-1.42l1.62-1.62a1 1 0 00-1.41-1.41l-1.63 1.62a1 1 0 01-1.41.03L11.49 3.17zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
+                </svg>
+                <span>Calibrate</span>
+            </button>
+            <button (click)="toggleSettingsUI()"
+                class="px-3 py-2 text-sm rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500/50 flex items-center space-x-2"
+                [class.bg-cyan-800]="showSettingsUI()"
+                [class.text-cyan-300]="showSettingsUI()"
+                [class.bg-gray-700]="!showSettingsUI()"
+                [class.hover:bg-gray-600]="!showSettingsUI()"
+                [class.text-gray-400]="!showSettingsUI()">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0L8 5.45a1 1 0 01-1.41.03l-1.63-1.63a1 1 0 00-1.41 1.41l1.62 1.62a1 1 0 01-.03 1.42L3.17 8.51c-1.56.38-1.56 2.6 0 2.98l2.28.55a1 1 0 01.03 1.41l-1.62 1.63a1 1 0 001.41 1.41l1.63-1.62a1 1 0 011.41-.03l.55 2.28c.38 1.56 2.6 1.56 2.98 0l.55-2.28a1 1 0 011.41.03l1.63 1.62a1 1 0 001.41-1.41l-1.62-1.63a1 1 0 01.03-1.41l2.28-.55c1.56-.38 1.56-2.6 0-2.98l-2.28-.55a1 1 0 01-.03-1.42l1.62-1.62a1 1 0 00-1.41-1.41l-1.63 1.62a1 1 0 01-1.41.03L11.49 3.17zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
+                </svg>
+                <span>Settings</span>
+            </button>
+             <button (click)="toggleMetronomeUI()"
+                class="px-3 py-2 text-sm rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500/50 flex items-center space-x-2"
+                [class.bg-cyan-800]="showMetronomeUI()"
+                [class.text-cyan-300]="showMetronomeUI()"
+                [class.bg-gray-700]="!showMetronomeUI()"
+                [class.hover:bg-gray-600]="!showMetronomeUI()"
+                [class.text-gray-400]="!showMetronomeUI()">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                   <path d="M9 4a1 1 0 011 1v1h.01a1 1 0 01.99 1.06l.75 8a1 1 0 01-1 1.05H8.25a1 1 0 01-1-1.05l.75-8A1 1 0 019 6V5a1 1 0 011-1zM6 8a1 1 0 00-1 1v2a1 1 0 102 0V9a1 1 0 00-1-1zm8 0a1 1 0 00-1 1v2a1 1 0 102 0V9a1 1 0 00-1-1z" />
+                </svg>
+                <span>Metronome</span>
+            </button>
+        </div>
+      }
+    </div>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+{
+  "name": "Real-time Pitch Tuner",
+  "description": "An application that analyzes audio from your microphone to detect voice or instrument pitch in real-time. It displays the corresponding musical note and visualizes how sharp or flat the signal is, based on the A4=440Hz standard.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
